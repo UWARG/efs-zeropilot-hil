@@ -9,10 +9,10 @@ import sys
 import time
 
 import hil_config as cfg
-from esp32_link import Esp32Link
+from communications.esp32_link import Esp32Link
 
 
-FLIGHT_SERVER_CMD = ["python3", "-u", "flight_server.py"]
+FLIGHT_SERVER_CMD = ["python3", "-u", "-m", "controls.flight_server"]
 LOOP_HZ = 100.0 # matches flight_server.py's fdm.set_dt(0.01)
 LOOP_DT = 1.0 / LOOP_HZ
 

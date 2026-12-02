@@ -11,7 +11,7 @@ import struct
 import serial
 
 import hil_config as cfg
-from uart_bridge import build_aircraft_state_packet, crc8
+from communications.uart_bridge import build_aircraft_state_packet, crc8
 
 
 class Esp32Link:
