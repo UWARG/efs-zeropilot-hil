@@ -13,43 +13,43 @@ static const uint8_t PWM_CAPTURE_PINS[PWM_CAPTURE_NUM_CHANNELS] = {15, 4, 5, 6, 
 // order matches hil_config.py's PWM_CHANNEL_NAMES:
 // elevator, aileron, rudder, flap, throttle
 
-// shared between the ISR and the main loop
-static volatile uint16_t g_pulseWidthUs[PWM_CAPTURE_NUM_CHANNELS] = {0};
-static volatile uint32_t g_risingEdgeUs[PWM_CAPTURE_NUM_CHANNELS] = {0};
+// per channel pulse width, rising edge time, and last pin level, updated by pollPwmCapture()
+static uint16_t g_pulseWidthUs[PWM_CAPTURE_NUM_CHANNELS] = {0};
+static uint32_t g_risingEdgeUs[PWM_CAPTURE_NUM_CHANNELS] = {0};
+static bool g_lastLevel[PWM_CAPTURE_NUM_CHANNELS] = {false};
 
 // standard RC servo pulse is 1000-2000 us (1500 us center) at 50 Hz, with margin of 200 us
 static constexpr uint32_t PWM_MIN_VALID_US = 800;
 static constexpr uint32_t PWM_MAX_VALID_US = 2200;
 
-// one ISR per pin, since attachInterrupt doesn't tell you which pin fired, 
-// wrapping a shared handler with a channel index avoids five nearly identical functions
-// IRAM_ATTR keeps this in fast RAM since ISRs can't safely run from flash on the ESP32
-template <int CH>
-void IRAM_ATTR onPwmEdge() {
-    const uint32_t now = micros();
-    if (digitalRead(PWM_CAPTURE_PINS[CH]) == HIGH) {
-        // rising edge: pulse starting
-        g_risingEdgeUs[CH] = now;
-    } else {
-        // falling edge: pulse finished, compute width
-        uint32_t width = now - g_risingEdgeUs[CH];
-        // reject anything outside a sane servo range
-        if (width >= PWM_MIN_VALID_US && width <= PWM_MAX_VALID_US) {
-            g_pulseWidthUs[CH] = (uint16_t)width;
-        }
-    }
-}
-
-// attachInterrupt needs a plain function pointer per pin, so we instantiate
-// the template once per channel index rather than trying to pass the index at runtime
-static void (*const kEdgeHandlers[PWM_CAPTURE_NUM_CHANNELS])() = {
-    onPwmEdge<0>, onPwmEdge<1>, onPwmEdge<2>, onPwmEdge<3>, onPwmEdge<4>,
-};
-
 void setupPwmCapture() {
     for (int i = 0; i < PWM_CAPTURE_NUM_CHANNELS; i++) {
         pinMode(PWM_CAPTURE_PINS[i], INPUT_PULLDOWN);
-        attachInterrupt(digitalPinToInterrupt(PWM_CAPTURE_PINS[i]), kEdgeHandlers[i], CHANGE);
+    }
+}
+
+// called every loop, checks each pin for a change since the last check
+void pollPwmCapture() {
+    const uint32_t now = micros();
+
+    for (int i = 0; i < PWM_CAPTURE_NUM_CHANNELS; i++) {
+        bool level = digitalRead(PWM_CAPTURE_PINS[i]);
+
+        if (level != g_lastLevel[i]) {
+            g_lastLevel[i] = level;
+            
+            if (level == HIGH) {
+                // rising edge: pulse starting
+                g_risingEdgeUs[i] = now;
+            } else {
+                // falling edge: pulse finished
+                uint32_t width = now - g_risingEdgeUs[i];
+                // reject anything outside a range
+                if (width >= PWM_MIN_VALID_US && width <= PWM_MAX_VALID_US) {
+                    g_pulseWidthUs[i] = (uint16_t)width;
+                }
+            }
+        }
     }
 }
 
@@ -68,7 +68,6 @@ void sendPwmCapturePacket() {
     payload[0] = PWM_CAPTURE_PACKET_TYPE;
 
     for (int i = 0; i < PWM_CAPTURE_NUM_CHANNELS; i++) {
-        // snapshot the volatile value once so it can't change mid encode
         uint16_t width = g_pulseWidthUs[i];
         payload[1 + i * 2] = (width >> 8) & 0xFF; // big endian high byte
         payload[1 + i * 2 + 1] = width & 0xFF; // big endian low byte

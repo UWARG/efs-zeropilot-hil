@@ -454,32 +454,25 @@ void setup()
 void loop()
 {
     readPiUartPackets();
-    sendPwmCapturePacket();
+    pollPwmCapture();
 
+    static uint32_t lastPwmSendMs = 0;
     static uint32_t lastGpsMs = 0;
     uint32_t now = millis();
+
+    // sends pwm packet to pi at 100 Hz
+    if (now - lastPwmSendMs >= 10){
+        lastPwmSendMs = now;
+        sendPwmCapturePacket();
+
+        fakeCharge += FAKE_CURRENT * (10.0f / 1000.0f);
+        fakeEnergy += FAKE_POWER * (10.0f / 1000.0f);  
+    }
+
+    // sends fake gps at 5 Hz
     if (now - lastGpsMs >= GPS_PERIOD_MS)
     {
         lastGpsMs = now;
         sendGpsNmea();
     }
-
-    // from power_module_iface.hpp: charge and energy are accumulated fields, accumulate here so ZP sees realistic values
-    fakeCharge += FAKE_CURRENT * (10.0f / 1000.0f); // amps * dt_sec
-    fakeEnergy += FAKE_POWER * (10.0f / 1000.0f);   // watts * dt_sec
-
-    // // zp mime starts here
-    // static uint32_t lastTestChangeMs = 0;
-    // static int testWidths[] = {1000, 1500, 2000};
-    // static int testWidthIdx = 0;
-    // if (millis() - lastTestChangeMs > 20) { // call every frame now
-    //     lastTestChangeMs = millis();
-    // }
-    // sendTestPulse(testWidths[testWidthIdx]);
-    // if (millis() % 2000 < 10) { // roughly every 2s, advance
-    //     testWidthIdx = (testWidthIdx + 1) % 3;
-    // }
-    // // zp mime ends here
-
-    delay(10); // 100Hz loop
 }
